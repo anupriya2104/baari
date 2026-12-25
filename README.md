@@ -195,7 +195,7 @@ All photos are from [Unsplash](https://unsplash.com/license), which allows free 
 
 <!-- TODO before submitting: replace everything in [brackets] with what really happened. -->
 
-The first version of this project was built. I then used the **Code0** VS Code extension to understand the codebase, extend it and test it.
+I chose the problem, directed the features and design, and tested it. The first version was built with help from Claude. I then used the Code0 VS Code extension to understand the codebase, extend it and test it.
 
 | # | Task with Code0 | How it helped | What I checked myself | Outcome |
 |---|---|---|---|---|
