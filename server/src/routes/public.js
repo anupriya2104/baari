@@ -3,11 +3,10 @@ import mongoose from 'mongoose';
 import { notFound } from '../lib/errors.js';
 import { openStream } from '../lib/live.js';
 import { laterSchema, takeSchema, travelSchema } from '../lib/schemas.js';
+import { correct, matchingDoctors, patternFor, splitWords } from '../lib/search.js';
 import { Clinic } from '../models/Clinic.js';
 import { Doctor } from '../models/Doctor.js';
 import * as line from '../services/line.js';
-
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const presentClinic = (clinic) => ({
   id: clinic.id,
@@ -18,6 +17,7 @@ const presentClinic = (clinic) => ({
   area: clinic.area,
   city: clinic.city,
   phone: clinic.phone,
+  sample: clinic.sample,
 });
 
 async function withDoctors(clinic) {
@@ -27,20 +27,45 @@ async function withDoctors(clinic) {
 
 export const publicRoutes = Router();
 
-publicRoutes.get('/clinics', async (req, res) => {
-  const words = String(req.query.q ?? '').trim().slice(0, 60).split(/\s+/).filter(Boolean);
-  // Every word must match something about the clinic or one of its doctors.
+/** Every word must match something about the clinic or one of its doctors. */
+async function findClinics(words) {
   const conditions = await Promise.all(
     words.map(async (word) => {
-      const pattern = { $regex: escapeRegex(word), $options: 'i' };
+      const pattern = patternFor(word);
       const byDoctor = await Doctor.distinct('clinic', { removed: false, $or: [{ name: pattern }, { speciality: pattern }] });
       return {
         $or: [{ name: pattern }, { kind: pattern }, { area: pattern }, { city: pattern }, { _id: { $in: byDoctor } }],
       };
     }),
   );
-  const clinics = await Clinic.find(conditions.length ? { $and: conditions } : {}).sort('createdAt').limit(24);
-  res.json({ clinics: await Promise.all(clinics.map(withDoctors)) });
+  return Clinic.find(conditions.length ? { $and: conditions } : {}).sort('createdAt').limit(24);
+}
+
+/** Every word that appears in a clinic's or doctor's details, to correct typing mistakes with. */
+async function knownWords() {
+  const texts = await Promise.all([
+    ...['name', 'kind', 'area', 'city'].map((field) => Clinic.distinct(field)),
+    ...['name', 'speciality'].map((field) => Doctor.distinct(field, { removed: false })),
+  ]);
+  return new Set(texts.flat().join(' ').toLowerCase().split(/[^\p{L}]+/u).filter((word) => word.length > 2));
+}
+
+publicRoutes.get('/clinics', async (req, res) => {
+  let words = splitWords(req.query.q);
+  let clinics = await findClinics(words);
+  let corrected = null;
+  // Looking for typing mistakes is slower, so only when nothing was found.
+  if (clinics.length === 0) {
+    const known = await knownWords();
+    const better = words.map((word) => correct(word, known));
+    clinics = await findClinics(better);
+    if (clinics.length) [words, corrected] = [better, better.join(' ')];
+  }
+  const found = await Promise.all(clinics.map(withDoctors));
+  res.json({
+    corrected,
+    clinics: found.map((clinic) => ({ ...clinic, matches: words.length ? matchingDoctors(clinic.doctors, words).map((doctor) => doctor.id) : null })),
+  });
 });
 
 publicRoutes.get('/clinics/:slug', async (req, res) => {
@@ -74,6 +99,7 @@ const actions = {
   travel: (token, body) => line.setTravel(token, travelSchema.parse(body).travel),
   later: (token, body) => line.moveLater(token, laterSchema.parse(body).behind),
   back: (token) => line.comeBack(token),
+  'more-time': (token) => line.needMoreTime(token),
   leave: (token) => line.giveUp(token),
 };
 for (const [name, run] of Object.entries(actions)) {

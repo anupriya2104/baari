@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
+import { today } from '../src/lib/time.js';
+import { Doctor } from '../src/models/Doctor.js';
 import { Line } from '../src/models/Line.js';
 import { Token } from '../src/models/Token.js';
-import { clearDatabase, fill, look, openClinic, patient, startDatabase, stopDatabase, take, tap } from './helpers.js';
+import { clearDatabase, doctorDetails, fill, look, openClinic, patient, startDatabase, stopDatabase, take, tap } from './helpers.js';
 
 before(startDatabase);
 after(stopDatabase);
@@ -174,4 +176,79 @@ test('patient details delete themselves after a week', async () => {
   assert.ok(days > 6.9 && days < 7.1);
   const index = (await Token.collection.indexes()).find((i) => i.key.expireAt);
   assert.equal(index.expireAfterSeconds, 0);
+});
+
+test('before the doctor starts, the first patient is first in line and not next', async (t) => {
+  const desk = await openClinic();
+  const [first] = await fill(desk, 1);
+  assert.equal(first.early, false);
+  // Noon in India, for a doctor who starts at 5 pm.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(`${today()}T12:00:00+05:30`) });
+  await Doctor.updateOne({}, { startsAt: '17:00' });
+  const token = await look(first);
+  assert.equal(token.early, true);
+  assert.equal(new Date(token.turnAt).toISOString(), new Date(`${today()}T17:00:00+05:30`).toISOString());
+  assert.equal(token.leaveNow, false);
+  const { doctors } = (await patient.get(`/api/clinics/${desk.clinic.slug}`)).body.clinic;
+  assert.equal(doctors[0].line.early, true);
+  await desk.next();
+  assert.equal((await patient.get(`/api/clinics/${desk.clinic.slug}`)).body.clinic.doctors[0].line.early, false, 'the doctor came early');
+});
+
+test('someone too far away is told how late they are and how many to let past', async () => {
+  const desk = await openClinic();
+  await take(desk, 'Ahead');
+  const { token } = (await take(desk, 'Far away', { travel: 60 })).body;
+  assert.equal(token.late, 50);
+  assert.equal(token.letPast, 0, 'nobody is behind yet');
+  await fill(desk, 7);
+  assert.equal((await look(token)).letPast, 5);
+  await tap(token, 'later', { behind: 5 });
+  assert.equal((await look(token)).late, 0);
+});
+
+test('called but not there yet: two go first and nobody is inside', async () => {
+  const desk = await openClinic();
+  const tokens = await fill(desk, 4);
+  await desk.next();
+  assert.equal((await tap(tokens[1], 'more-time')).status, 409, 'only for the one who was called');
+  assert.equal((await tap(tokens[0], 'more-time')).status, 200);
+  assert.deepEqual(await desk.numbers(), [2, 3, 1, 4]);
+  assert.equal((await desk.line()).current, null);
+  await desk.next();
+  assert.equal((await desk.line()).current.number, 2);
+});
+
+test('the desk can undo "remove", "put first" and "didn’t come"', async () => {
+  const desk = await openClinic();
+  await fill(desk, 4);
+  const send = (token, action, body) => desk.post(`/api/desk/tokens/${token.id}/${action}`).send(body);
+  const third = (await desk.line()).waiting[2];
+
+  await send(third, 'remove');
+  await send(third, 'restore', { rank: third.rank });
+  assert.deepEqual(await desk.numbers(), [1, 2, 3, 4], 'back in the old place, not at the front');
+  await send(third, 'first');
+  await send(third, 'restore', { rank: third.rank });
+  assert.deepEqual(await desk.numbers(), [1, 2, 3, 4]);
+  await send(third, 'remove');
+  await send(third, 'restore');
+  assert.deepEqual(await desk.numbers(), [1, 2, 3, 4], 'the old place is remembered');
+
+  await desk.next();
+  await desk.next('missed');
+  const { missed, turn } = await desk.line();
+  const undo = () => desk.act('undo-missed', { turn, token: missed[0].id });
+  assert.deepEqual((await Promise.all([undo(), undo()])).map((res) => res.status).sort(), [200, 409]);
+  const line = await desk.line();
+  assert.equal(line.current.number, 1);
+  assert.equal(line.missedCount, 0);
+  assert.deepEqual(await desk.numbers(), [2, 3, 4]);
+});
+
+test('a doctor needs a real name', async () => {
+  const desk = await openClinic();
+  const save = (name) => desk.post('/api/desk/doctors').send({ ...doctorDetails, name });
+  for (const name of ['Dr.', 'Dr. ', 'Dr. 1', '...']) assert.equal((await save(name)).status, 400, name);
+  for (const name of ['Dr. Li', 'Drishti Rao', 'Dr. സുനിത']) assert.equal((await save(name)).status, 201, name);
 });

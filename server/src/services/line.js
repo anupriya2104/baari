@@ -1,7 +1,9 @@
 import { announce } from '../lib/live.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { leaveIn, pace, waitMinutes } from '../lib/estimate.js';
+import { lateBy, leaveIn, pace, waitMinutes } from '../lib/estimate.js';
+import { hidePhone, shortName } from '../lib/privacy.js';
 import { minutesBetween, minutesFrom, momentOf, today } from '../lib/time.js';
+import { Clinic } from '../models/Clinic.js';
 import { Line } from '../models/Line.js';
 import { Token } from '../models/Token.js';
 
@@ -15,6 +17,7 @@ import { Token } from '../models/Token.js';
 
 const DUPLICATE_KEY = 11000;
 const MAX_PER_PHONE = 4;
+const MAX_LET_PAST = 5;
 const inOrder = { rank: 1, number: 1 };
 
 export const todaysLine = (doctorId) => Line.findOne({ doctor: doctorId, day: today() });
@@ -26,6 +29,8 @@ async function requireLine(doctor) {
   if (!line?.open) throw new HttpError(409, `${doctor.name}'s line is not open.`);
   return line;
 }
+
+const isSample = (doctor) => Clinic.exists({ _id: doctor.clinic, sample: true });
 
 // ---------- Opening and closing ----------
 
@@ -58,11 +63,13 @@ export async function closeLine(doctor) {
 
 // ---------- Getting a token ----------
 
-export async function takeToken(doctor, { name, phone = null, travel = 0 }, { walkIn = false } = {}) {
+export async function takeToken(doctor, { name, phone: given = null, travel = 0 }, { walkIn = false } = {}) {
   const open = await requireLine(doctor);
   // Reception may still add somebody standing at the desk after online tokens stop.
   if (!open.accepting && !walkIn) throw new HttpError(409, `${doctor.name} is not taking new tokens today.`);
 
+  // A sample clinic never keeps a real number, because every demo visitor can sit at its desk.
+  const phone = (await isSample(doctor)) ? hidePhone(given) : given;
   const person = walkIn ? undefined : `${phone}|${name.toLowerCase().replace(/\s+/g, ' ')}`;
   const already = new HttpError(409, `${name} is already in this line. Open the link you got earlier, or ask at the desk.`);
   if (!walkIn) {
@@ -159,6 +166,24 @@ export async function callNext(doctor, { turn, outcome }) {
   announce(doctor.clinic);
 }
 
+/**
+ * Takes back "didn't come": that patient is inside again and the one called
+ * instead returns to the front. Only possible until the next call, which the
+ * turn makes sure of.
+ */
+export async function undoMissed(doctor, { turn, token }) {
+  const open = await requireLine(doctor);
+  const missed = await Token.findOne({ _id: token, line: open._id, status: 'missed' });
+  const line = missed && (await Line.findOneAndUpdate(
+    { _id: open._id, open: true, turn },
+    { $inc: { turn: 1, missedCount: -1 } },
+  ));
+  if (!line) throw new HttpError(409, 'The line has moved on, so this can’t be undone.');
+  await Token.updateOne({ line: line._id, status: 'called' }, { $set: { status: 'waiting', calledAt: null } });
+  await Token.updateOne({ _id: missed._id }, { $set: { status: 'called', finishedAt: null } });
+  announce(doctor.clinic);
+}
+
 // ---------- Moving within the line ----------
 
 /** A rank that puts somebody behind the first `count` people of an ordered list. */
@@ -191,6 +216,17 @@ export async function moveFirst(token) {
   await place(token, ['waiting', 'missed', 'done', 'left'], { status: 'waiting', rank: (first?.rank ?? 1) - 1, finishedAt: null });
 }
 
+/** Puts somebody back where they were. A removed patient still has their rank; after "put first" the desk sends the old one. */
+export const restore = (token, { rank = token.rank }) =>
+  place(token, ['waiting', 'missed', 'left'], { status: 'waiting', rank, finishedAt: null });
+
+/** Called in but not there yet: the next two go first, and the desk sees that nobody is inside. */
+export async function needMoreTime(token) {
+  const waiting = await waitingIn({ _id: token.line });
+  if (waiting.length === 0) throw new HttpError(409, 'Nobody is behind you, so the doctor will wait. Call the clinic if you need longer.');
+  await place(token, ['called'], { status: 'waiting', calledAt: null, here: token.travel === 0, rank: rankBehind(waiting, 2) });
+}
+
 /** Someone who missed their call rejoins behind the next two, so nobody about to go in loses out. */
 export async function comeBack(token) {
   const line = await Line.findById(token.line);
@@ -217,6 +253,9 @@ function situation(doctor, line, current) {
   };
 }
 
+/** The line is open for tokens but the doctor hasn't come yet. */
+const isEarly = ({ opensIn }) => opensIn > 0;
+
 const presentDoctor = (doctor) => ({
   id: doctor.id,
   name: doctor.name,
@@ -235,17 +274,20 @@ export async function presentPublic(doctor) {
     Token.findOne({ line: line._id, status: 'called' }),
     waitingIn(line),
   ]);
-  const wait = waitMinutes({ ahead: waiting.length, ...situation(doctor, line, current) });
+  const now = situation(doctor, line, current);
+  const wait = waitMinutes({ ahead: waiting.length, ...now });
   return {
     ...presentDoctor(doctor),
     line: {
       open: line.open,
       accepting: line.open && line.accepting && line.lastNumber < line.limit,
       started: line.turn > 0,
+      early: isEarly(now),
       now: current?.number ?? null,
       next: waiting.slice(0, 5).map((token) => token.number),
       waiting: waiting.length,
       wait: Math.round(wait),
+      turnAt: minutesFrom(new Date(), wait),
       pausedUntil: line.pausedUntil > new Date() ? line.pausedUntil : null,
     },
   };
@@ -261,8 +303,11 @@ export async function presentToken(token) {
   ]);
   const index = waiting.findIndex((other) => other._id.equals(token._id));
   const isWaiting = index !== -1;
-  const wait = isWaiting ? waitMinutes({ ahead: index, ...situation(doctor, line, current) }) : 0;
+  const state = situation(doctor, line, current);
+  const wait = isWaiting ? waitMinutes({ ahead: index, ...state }) : 0;
   const now = new Date();
+  const behind = isWaiting ? waiting.length - 1 - index : 0;
+  const late = isWaiting && !token.here ? lateBy(wait, token.travel) : 0;
   return {
     key: token.key,
     number: token.number,
@@ -273,10 +318,14 @@ export async function presentToken(token) {
     travel: token.travel,
     ahead: isWaiting ? index : 0,
     aheadAtStart: Math.max(token.aheadAtStart, isWaiting ? index : 0),
-    behind: isWaiting ? waiting.length - 1 - index : 0,
+    behind,
+    late,
+    // How many people to let past so that they arrive in time.
+    letPast: late ? Math.min(behind, MAX_LET_PAST, Math.ceil(late / state.perPatient)) : 0,
     now: current?.number ?? null,
     aheadNumbers: isWaiting ? waiting.slice(0, index).map((other) => other.number) : [],
     started: line.turn > 0,
+    early: isEarly(state),
     pausedUntil: line.pausedUntil > now ? line.pausedUntil : null,
     wait: Math.round(wait),
     turnAt: minutesFrom(now, wait),
@@ -287,12 +336,12 @@ export async function presentToken(token) {
   };
 }
 
-const presentPatient = (token) => ({
+const presentPatient = (token, sample) => ({
   id: token.id,
-  key: token.key,
   number: token.number,
-  name: token.name,
-  phone: token.phone,
+  rank: token.rank,
+  name: sample ? shortName(token.name) : token.name,
+  phone: sample ? hidePhone(token.phone) : token.phone,
   status: token.status,
   here: token.here,
   travel: token.travel,
@@ -305,8 +354,8 @@ export async function presentDesk(doctor) {
   const settings = { usualMinutes: doctor.usualMinutes, dailyLimit: doctor.dailyLimit };
   const line = await todaysLine(doctor._id);
   if (!line) return { ...presentDoctor(doctor), ...settings, line: null };
-  const tokens = await Token.find({ line: line._id }).sort(inOrder);
-  const withStatus = (...statuses) => tokens.filter((token) => statuses.includes(token.status)).map(presentPatient);
+  const [tokens, sample] = await Promise.all([Token.find({ line: line._id }).sort(inOrder), isSample(doctor)]);
+  const withStatus = (...statuses) => tokens.filter((token) => statuses.includes(token.status)).map((token) => presentPatient(token, sample));
   return {
     ...presentDoctor(doctor),
     ...settings,

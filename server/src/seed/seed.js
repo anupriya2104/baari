@@ -13,7 +13,7 @@ export async function seed() {
   await Promise.all(Object.values(mongoose.models).map((model) => model.deleteMany({})));
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
   for (const { email, clinic: details, doctors } of CLINICS) {
-    const clinic = await Clinic.create(details);
+    const clinic = await Clinic.create({ ...details, sample: true });
     await User.create({ email, passwordHash, clinic: clinic._id });
     for (const [color, doctor] of doctors.entries()) {
       await Doctor.create({ ...doctor, clinic: clinic._id, color });
@@ -26,9 +26,13 @@ export async function seed() {
 async function fillToday() {
   const now = new Date();
   for (const { clinic: { slug }, doctors } of CLINICS) {
-    const clinic = await Clinic.findOne({ slug });
+    const clinic = await Clinic.findOneAndUpdate({ slug }, { $set: { sample: true } }, { returnDocument: 'after' });
+    if (!clinic) continue;
+    // What earlier visitors typed is not needed after their day.
+    const past = await Line.distinct('_id', { clinic: clinic._id, day: { $ne: today() } });
+    await Token.deleteMany({ line: { $in: past } });
     for (const { name, line: plan } of doctors) {
-      const doctor = plan && clinic && (await Doctor.findOne({ clinic: clinic._id, name, removed: false }));
+      const doctor = plan && (await Doctor.findOne({ clinic: clinic._id, name, removed: false }));
       if (!doctor || (await Line.exists({ doctor: doctor._id, day: today() }))) continue;
 
       const { seen, waiting } = plan;

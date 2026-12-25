@@ -28,7 +28,7 @@ async function createClinic(details) {
 async function presentUser(user) {
   if (!user) return null;
   const { clinic } = await user.populate('clinic');
-  return { email: user.email, clinic: { id: clinic.id, name: clinic.name, slug: clinic.slug } };
+  return { email: user.email, clinic: { id: clinic.id, name: clinic.name, slug: clinic.slug, sample: clinic.sample } };
 }
 
 export const authRoutes = Router();

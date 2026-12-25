@@ -11,6 +11,7 @@ const clinicSchema = new Schema(
     area: { type: String, required: true },
     city: { type: String, required: true },
     phone: { type: String, required: true },
+    sample: { type: Boolean, default: false }, // an invented clinic that every demo visitor shares
   },
   { timestamps: true },
 );

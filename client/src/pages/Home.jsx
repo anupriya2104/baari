@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Baby, Eye, HeartPulse, LayoutGrid, MapPin, Search, Smile, Sparkles } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Link, useSearchParams } from 'react-router';
+import { isTaking } from '../components/Status.jsx';
 import { DoctorPhoto, Problem, Rolling, Skeleton, spring } from '../components/ui.jsx';
 import { api } from '../lib/api.js';
 import { SLOW_REFRESH } from '../lib/live.js';
@@ -54,6 +55,7 @@ export function Home() {
 
       <section>
         <h2>Clinics</h2>
+        {query.data?.corrected && <p className="corrected">Nothing matches “{q}”. Showing <strong>{query.data.corrected}</strong> instead.</p>}
         {query.isPending && <Skeleton shapes={['card', 'card', 'card']} />}
         {query.isError && <Problem error={query.error} onRetry={query.refetch} />}
         {query.data?.clinics.length === 0 && (
@@ -104,22 +106,25 @@ function HeroToken() {
 }
 
 function ClinicCard({ clinic, index }) {
-  const open = clinic.doctors.filter((doctor) => doctor.line?.accepting);
-  const shortest = open.length ? Math.min(...open.map((doctor) => doctor.line.wait)) : null;
-  const first = clinic.doctors.filter((doctor) => !doctor.line).map((doctor) => doctor.startsAt).sort()[0];
+  // After a search, the card speaks only about the doctors that were searched for.
+  const wanted = clinic.matches ? clinic.doctors.filter((doctor) => clinic.matches.includes(doctor.id)) : clinic.doctors;
+  const open = wanted.filter(isTaking).sort((a, b) => a.line.wait - b.line.wait);
+  const soonest = open[0];
+  const first = wanted.filter((doctor) => !doctor.line || doctor.line.early).map((doctor) => doctor.startsAt).sort()[0];
   return (
     <motion.li initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: Math.min(index, 5) * 0.07 }}>
       <Link to={`/c/${clinic.slug}`} className="clinic-card" viewTransition>
         <div className="clinic-card-photo">
           <img src={coverFor(clinic.kind)} alt="" style={{ viewTransitionName: `cover-${clinic.slug}` }} />
           <span className={open.length ? 'pill pill-open' : 'pill'}>{open.length ? 'Open now' : first ? `Opens ${formatStart(first)}` : 'Closed today'}</span>
+          {clinic.sample && <span className="pill pill-demo">Demo</span>}
         </div>
         <div className="clinic-card-words">
           <h3>{clinic.name}</h3>
           <p><MapPin size={16} aria-hidden="true" /> {clinic.area}, {clinic.city}</p>
           <div>
-            <span className="faces">{clinic.doctors.slice(0, 4).map((doctor) => <DoctorPhoto key={doctor.id} doctor={doctor} />)}</span>
-            {shortest !== null && <span className="wait"><strong>{formatWait(shortest)}</strong>{shortest > 1 && ' wait'}</span>}
+            <span className="faces">{wanted.slice(0, 4).map((doctor) => <DoctorPhoto key={doctor.id} doctor={doctor} />)}</span>
+            {soonest && <span className="wait"><strong>{formatWait(soonest.line.wait)}</strong>{soonest.line.wait > 1 && ' wait'}{wanted.length < clinic.doctors.length && <span>{soonest.name}</span>}</span>}
           </div>
         </div>
       </Link>

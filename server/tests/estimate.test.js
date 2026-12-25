@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { leaveIn, pace, waitMinutes } from '../src/lib/estimate.js';
+import { lateBy, leaveIn, pace, waitMinutes } from '../src/lib/estimate.js';
 
 test('pace starts at the usual time and moves towards what really happens', () => {
   assert.equal(pace(10, []), 10);
@@ -24,4 +24,10 @@ test('waiting time adds up the people ahead, the one inside, a break and a late 
 test('time to leave allows for the journey and five spare minutes', () => {
   assert.equal(leaveIn(60, 20), 35);
   assert.equal(leaveIn(20, 30), 0);
+});
+
+test('someone further away than their turn is late, unless it is only a few minutes', () => {
+  assert.equal(lateBy(10, 60), 50);
+  assert.equal(lateBy(17, 20), 0);
+  assert.equal(lateBy(40, 20), 0);
 });

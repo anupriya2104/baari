@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 let audio;
 /** Browsers only allow sound after a tap, so this must be called from a click. */
 export function unlockSound() {
+  if (!('AudioContext' in window)) return;
   audio ??= new AudioContext();
   audio.resume();
 }
@@ -47,11 +48,11 @@ export function useAlerts(stage, message) {
     unlockSound();
     setAsked(true);
     if (!('Notification' in window)) return;
-    try {
-      await navigator.serviceWorker?.register('/sw.js');
-    } catch { /* sound and vibration still work */ }
+    // Not waited for: the question must follow the tap directly, or some browsers don't show it.
+    navigator.serviceWorker?.register('/sw.js').catch(() => { /* sound and vibration still work */ });
     setStatus(await Notification.requestPermission());
   }
 
-  return { on: asked && status === 'granted', blocked: asked && status === 'denied', turnOn };
+  // The sound works from the first tap, whatever is answered about notifications.
+  return { on: asked, soundOnly: status !== 'granted', turnOn };
 }

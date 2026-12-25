@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpToLine, ChevronsDown, Coffee, DoorClosed, Phone, TicketX, UserCheck, UserPlus, X } from 'lucide-react';
+import { ArrowUpToLine, ChevronsDown, Coffee, DoorClosed, FlaskConical, Phone, TicketX, UserCheck, UserPlus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useSearchParams } from 'react-router';
 import { DeskFrame } from '../components/DeskFrame.jsx';
 import { ConfirmSheet, DoctorPhoto, Field, FormError, Problem, Sheet, Skeleton, spring, useToast } from '../components/ui.jsx';
 import { api } from '../lib/api.js';
+import { telLink } from '../lib/links.js';
 import { SLOW_REFRESH, useLive } from '../lib/live.js';
 import { formatClock, formatStart, plural } from '../lib/time.js';
 
@@ -17,7 +18,7 @@ export function Desk() {
   if (query.isPending) return <DeskFrame><Skeleton /></DeskFrame>;
   if (!query.data) return <DeskFrame><Problem error={query.error} onRetry={query.refetch} /></DeskFrame>;
 
-  const { doctors } = query.data;
+  const { clinic, doctors } = query.data;
   if (doctors.length === 0) {
     return (
       <DeskFrame>
@@ -32,6 +33,7 @@ export function Desk() {
   const doctor = doctors.find((other) => other.id === params.get('doctor')) ?? doctors[0];
   return (
     <DeskFrame>
+      {clinic.sample && <p className="demo-note"><FlaskConical size={20} aria-hidden="true" /> <span><strong>Shared demo.</strong> Other visitors may be calling patients too. Names are shortened and numbers hidden.</span></p>}
       {doctors.length > 1 && (
         <nav className="desk-tabs" aria-label="Doctors">
           {doctors.map((other) => (
@@ -60,7 +62,7 @@ function useDeskAction() {
       client.setQueryData(['desk'], (desk) => desk && { ...desk, doctors: desk.doctors.map((other) => (other.id === doctor.id ? doctor : other)) });
     },
     onError: (error) => {
-      if (!Object.keys(error.fields ?? {}).length) toast(error.message, true);
+      if (!Object.keys(error.fields ?? {}).length) toast(error.message, { isError: true });
       client.invalidateQueries({ queryKey: ['desk'] });
     },
   });
@@ -76,7 +78,7 @@ function ClosedLine({ doctor }) {
       <h1>{doctor.name}</h1>
       {line ? (
         <>
-          <p>Finished for today. {line.seenCount} seen{line.averageMinutes !== null && `, about ${line.averageMinutes} minutes each`}{line.missedCount > 0 && `, ${line.missedCount} didn’t come`}.</p>
+          <p>Finished for today. {line.seenCount} seen{line.averageMinutes !== null && `, about ${plural(line.averageMinutes, 'minute')} each`}{line.missedCount > 0 && `, ${line.missedCount} didn’t come`}.</p>
           <button type="button" className="button button-soft" disabled={act.isPending} onClick={open}>Open the line again</button>
         </>
       ) : (
@@ -91,13 +93,27 @@ function ClosedLine({ doctor }) {
 
 function OpenLine({ doctor }) {
   const act = useDeskAction();
-  const [sheet, setSheet] = useState(null); // 'add', 'break' or 'close'
+  const toast = useToast();
+  const [sheet, setSheet] = useState(null); // 'add', 'break', 'close', or { away: 'done' | 'missed' }
   const { line } = doctor;
   const { current, waiting } = line;
   const next = waiting[0];
   const closeSheet = () => setSheet(null);
   const run = (action, data) => act.mutate({ path: `doctors/${doctor.id}/${action}`, data });
-  const callNext = (outcome) => run('next', { turn: line.turn, outcome });
+  const readyNow = waiting.find((token) => token.here);
+
+  function callNext(outcome) {
+    closeSheet();
+    const missed = outcome === 'missed' && current;
+    act.mutate({ path: `doctors/${doctor.id}/next`, data: { turn: line.turn, outcome } }, {
+      onSuccess: (result) => missed && toast(`${missed.name} didn’t come`, {
+        undo: () => run('undo-missed', { turn: result.doctor.line.turn, token: missed.id }),
+      }),
+    });
+  }
+  // Calling somebody who is still on the way would leave the doctor waiting.
+  const askNext = (outcome) => (next && !next.here ? setSheet({ away: outcome }) : callNext(outcome));
+  const callReady = (outcome) => act.mutate({ path: `tokens/${readyNow.id}/first` }, { onSuccess: () => callNext(outcome) });
 
   return (
     <>
@@ -110,7 +126,7 @@ function OpenLine({ doctor }) {
                   <p>Inside now, room {doctor.room}</p>
                   <b>{current.number}</b>
                   <h1>{current.name}</h1>
-                  <p><Minutes since={current.calledAt} />{current.phone && <> <a href={`tel:${current.phone}`}>{current.phone}</a></>}</p>
+                  <p><Minutes since={current.calledAt} />{current.phone && <> <PhoneNumber number={current.phone} /></>}</p>
                 </>
               ) : (
                 <>
@@ -123,10 +139,10 @@ function OpenLine({ doctor }) {
             </motion.div>
           </AnimatePresence>
         </div>
-        <motion.button type="button" className={current || next ? 'call-next' : 'call-next call-next-empty'} whileTap={{ scale: 0.97 }} disabled={act.isPending || (!current && !next)} onClick={() => callNext('done')}>
+        <motion.button type="button" className={current || next ? 'call-next' : 'call-next call-next-empty'} whileTap={{ scale: 0.97 }} disabled={act.isPending || (!current && !next)} onClick={() => askNext('done')}>
           {next ? <><strong>Call next</strong><span>{next.number}, {next.name}</span></> : <strong>{current ? 'Finish this visit' : 'Nobody is waiting'}</strong>}
         </motion.button>
-        {current && <button type="button" className="button button-glass" disabled={act.isPending} onClick={() => callNext('missed')}>{current.name.split(' ')[0]} didn’t come</button>}
+        {current && <button type="button" className="button button-glass" disabled={act.isPending} onClick={() => askNext('missed')}>{current.name.split(' ')[0]} didn’t come</button>}
         {line.pausedUntil && <p className="desk-paused">On a break until {formatClock(line.pausedUntil)} <button type="button" onClick={() => run('resume')}>End the break</button></p>}
       </section>
 
@@ -141,7 +157,7 @@ function OpenLine({ doctor }) {
           </AnimatePresence>
         </ol>
         {line.missed.length > 0 && <Past title="Didn’t come" tokens={line.missed} act={act} open />}
-        {line.left.length > 0 && <Past title="Left the line" tokens={line.left} act={act} />}
+        {line.left.length > 0 && <Past title="Left the line" tokens={line.left} act={act} canRestore />}
         {line.done.length > 0 && <Past title={`Seen today (${line.seenCount})`} tokens={line.done} act={act} />}
         {line.full && <p className="muted">All {doctor.dailyLimit} tokens are taken. You can raise the limit in Setup.</p>}
         <footer>
@@ -155,6 +171,15 @@ function OpenLine({ doctor }) {
 
       <AnimatePresence>
         {sheet === 'add' && <AddPatient key="add" doctor={doctor} onClose={closeSheet} />}
+        {sheet?.away && next && (
+          <Sheet key="away" title={`${next.name} isn’t here yet`} onClose={closeSheet}>
+            <p>{next.travel ? `They said they are ${next.travel} minutes away.` : 'They haven’t said that they arrived.'} Token {next.number} is next in line.</p>
+            <div className="stack">
+              {readyNow && <button type="button" className="button button-big" onClick={() => callReady(sheet.away)}>Call {readyNow.number}, {readyNow.name}, who is here</button>}
+              <button type="button" className="button button-soft" onClick={() => callNext(sheet.away)}>Call {next.name} anyway</button>
+            </div>
+          </Sheet>
+        )}
         {sheet === 'break' && (
           <Sheet key="break" title="Take a break" onClose={closeSheet}>
             <p>Everyone waiting sees when {doctor.name} is back, and their times move with it.</p>
@@ -170,6 +195,12 @@ function OpenLine({ doctor }) {
       </AnimatePresence>
     </>
   );
+}
+
+/** Tap to call, except in the shared demo, where the number is hidden. */
+function PhoneNumber({ number, icon }) {
+  if (!/^\d+$/.test(number)) return <span>Number hidden</span>;
+  return <a href={telLink(number)}>{icon && <Phone size={15} aria-hidden="true" />}{number}</a>;
 }
 
 function Minutes({ since }) {
@@ -193,7 +224,7 @@ function AddPatient({ doctor, onClose }) {
     <Sheet title="Add a patient" onClose={onClose}>
       <p>For someone at the desk who has no phone.</p>
       <form onSubmit={submit} noValidate>
-        <Field label="Name" error={fields.name}><input name="name" maxLength={40} autoComplete="off" /></Field>
+        <Field label="Name" error={fields.name}><input name="name" maxLength={40} autoComplete="off" data-first /></Field>
         <Field label="Mobile (optional)" error={fields.phone}><input name="phone" type="tel" maxLength={16} autoComplete="off" /></Field>
         <FormError error={act.error} />
         <button className="button button-big" disabled={act.isPending}>Give a token</button>
@@ -203,8 +234,13 @@ function AddPatient({ doctor, onClose }) {
 }
 
 function Patient({ token, isFirst, isLast, act }) {
+  const toast = useToast();
   const run = (action, data) => act.mutate({ path: `tokens/${token.id}/${action}`, data });
   const first = token.name.split(' ')[0];
+  // These act at once, to keep the desk fast, and can be taken back for a few seconds.
+  const runWithUndo = (action, done) => act.mutate({ path: `tokens/${token.id}/${action}` }, {
+    onSuccess: () => toast(done, { undo: () => run('restore', { rank: token.rank }) }),
+  });
   return (
     <motion.li layout className="patient" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -60 }} transition={spring}>
       <b>{token.number}</b>
@@ -212,20 +248,20 @@ function Patient({ token, isFirst, isLast, act }) {
         <strong>{token.name}</strong>
         <span>
           <span className={token.here ? 'is-here' : undefined}>{token.here ? 'Here' : `${token.travel} min away`}</span>
-          {token.phone && <a href={`tel:${token.phone}`}><Phone size={15} aria-hidden="true" />{token.phone}</a>}
+          {token.phone && <PhoneNumber number={token.phone} icon />}
         </span>
       </div>
       <div className="patient-actions">
         {!token.here && <button type="button" aria-label={`Arrived: ${first}`} disabled={act.isPending} onClick={() => run('here')}><UserCheck size={18} aria-hidden="true" />Arrived</button>}
-        {!isFirst && <button type="button" aria-label={`Put first: ${first}`} disabled={act.isPending} onClick={() => run('first')}><ArrowUpToLine size={18} aria-hidden="true" />Put first</button>}
+        {!isFirst && <button type="button" aria-label={`Put first: ${first}`} disabled={act.isPending} onClick={() => runWithUndo('first', `${token.name} is first now`)}><ArrowUpToLine size={18} aria-hidden="true" />Put first</button>}
         {!isLast && <button type="button" aria-label={`Back 2: ${first}`} disabled={act.isPending} onClick={() => run('later', { behind: 2 })}><ChevronsDown size={18} aria-hidden="true" />Back 2</button>}
-        <button type="button" aria-label={`Remove: ${first}`} disabled={act.isPending} onClick={() => run('remove')}><X size={18} aria-hidden="true" />Remove</button>
+        <button type="button" aria-label={`Remove: ${first}`} disabled={act.isPending} onClick={() => runWithUndo('remove', `${token.name} removed`)}><X size={18} aria-hidden="true" />Remove</button>
       </div>
     </motion.li>
   );
 }
 
-function Past({ title, tokens, act, open }) {
+function Past({ title, tokens, act, open, canRestore }) {
   return (
     <details className="past" open={open}>
       <summary>{title}</summary>
@@ -233,7 +269,10 @@ function Past({ title, tokens, act, open }) {
         {tokens.map((token) => (
           <li key={token.id}>
             <span>{token.number}, {token.name}</span>
-            <button type="button" className="text-button" disabled={act.isPending} onClick={() => act.mutate({ path: `tokens/${token.id}/first` })}>Put first in line</button>
+            <div>
+              {canRestore && <button type="button" className="text-button" disabled={act.isPending} onClick={() => act.mutate({ path: `tokens/${token.id}/restore` })}>Put back</button>}
+              <button type="button" className="text-button" disabled={act.isPending} onClick={() => act.mutate({ path: `tokens/${token.id}/first` })}>Put first in line</button>
+            </div>
           </li>
         ))}
       </ul>

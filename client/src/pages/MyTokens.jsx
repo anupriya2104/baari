@@ -21,7 +21,7 @@ function useMyTokens() {
 
 export function describe(token) {
   switch (token.status) {
-    case 'waiting': return token.ahead === 0 ? 'You’re next' : `${plural(token.ahead, 'person', 'people')} before you`;
+    case 'waiting': return token.ahead === 0 ? (token.early ? 'First in line' : 'You’re next') : `${plural(token.ahead, 'person', 'people')} before you`;
     case 'called': return `Go in now, room ${token.doctor.room}`;
     case 'missed': return 'You were called';
     case 'done': return 'Visit finished';

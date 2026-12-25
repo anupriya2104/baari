@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Lock } from 'lucide-react';
 import { Link } from 'react-router';
 import { ClinicFields } from '../components/ClinicFields.jsx';
 import { AnimatePresence } from 'motion/react';
@@ -17,11 +18,15 @@ export function Setup() {
   if (!query.data) return <DeskFrame><Problem error={query.error} onRetry={query.refetch} /></DeskFrame>;
 
   const { clinic, doctors } = query.data;
+  const locked = clinic.sample; // the server refuses changes too
   const close = () => setEditing(null);
   const chosen = doctors.find((doctor) => doctor.id === editing);
   return (
     <DeskFrame>
       <div className="setup">
+        {locked && (
+          <p className="demo-note"><Lock size={20} aria-hidden="true" /> <span><strong>You’re looking at a shared demo.</strong> Its setup can’t be changed. <Link to="/add-clinic" viewTransition>Add your own clinic</Link> to try everything here.</span></p>
+        )}
         <section>
           <h1>Doctors</h1>
           <ul className="setup-doctors">
@@ -33,11 +38,11 @@ export function Setup() {
                   <span>{doctor.speciality}, room {doctor.room}</span>
                   <span>From {formatStart(doctor.startsAt)}, about {doctor.usualMinutes} min each, {doctor.dailyLimit} tokens a day</span>
                 </div>
-                <button type="button" className="button button-soft" aria-label={`Edit ${doctor.name}`} onClick={() => setEditing(doctor.id)}>Edit</button>
+                {!locked && <button type="button" className="button button-soft" aria-label={`Edit ${doctor.name}`} onClick={() => setEditing(doctor.id)}>Edit</button>}
               </li>
             ))}
           </ul>
-          <button type="button" className="button" onClick={() => setEditing('new')}>Add a doctor</button>
+          {!locked && <button type="button" className="button" onClick={() => setEditing('new')}>Add a doctor</button>}
         </section>
 
         <section className="card setup-poster">
@@ -51,7 +56,7 @@ export function Setup() {
           </div>
         </section>
 
-        <ClinicForm clinic={clinic} />
+        {!locked && <ClinicForm clinic={clinic} />}
       </div>
       <AnimatePresence>
         {(chosen || editing === 'new') && <DoctorSheet key={editing} doctor={chosen ?? NEW_DOCTOR} onClose={close} />}
@@ -98,7 +103,7 @@ function DoctorSheet({ doctor, onClose }) {
   return (
     <Sheet title={doctor.id ? 'Edit doctor' : 'Add a doctor'} onClose={onClose}>
       <form onSubmit={submit} noValidate>
-      <Field label="Doctor’s name" error={fields.name}><input name="name" maxLength={50} defaultValue={doctor.name} /></Field>
+      <Field label="Doctor’s name" error={fields.name}><input name="name" maxLength={50} defaultValue={doctor.name} data-first /></Field>
       <Field label="Speciality" error={fields.speciality}><input name="speciality" maxLength={50} placeholder="Family doctor" defaultValue={doctor.speciality} /></Field>
       <div className="field-pair">
         <Field label="Room" error={fields.room}><input name="room" maxLength={20} defaultValue={doctor.room} /></Field>

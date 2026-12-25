@@ -59,7 +59,12 @@ export function Sheet({ title, onClose, children }) {
   const ref = useRef(null);
   const drag = useDragControls();
   const titleId = useId();
-  useEffect(() => { if (!ref.current.open) ref.current.showModal(); }, []);
+  useEffect(() => {
+    if (ref.current.open) return;
+    ref.current.showModal();
+    // Otherwise the browser starts at the Close button.
+    ref.current.querySelector('[data-first]')?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <dialog ref={ref} className="sheet-dialog" aria-labelledby={titleId}
@@ -120,20 +125,21 @@ export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }) {
   const [toast, setToast] = useState(null);
-  const show = useCallback((text, isError = false) => {
-    const next = { text, isError, id: Date.now() };
+  const show = useCallback((text, { isError = false, undo } = {}) => {
+    const next = { text, isError, undo, id: Date.now() };
     setToast(next);
-    setTimeout(() => setToast((current) => (current === next ? null : current)), 4000);
+    setTimeout(() => setToast((current) => (current === next ? null : current)), undo ? 8000 : 4000);
   }, []);
   return (
     <ToastContext value={show}>
       {children}
       <div className="toast-area" role="status">
-        <AnimatePresence>
+        <AnimatePresence mode="wait">
           {toast && (
             <motion.p key={toast.id} className={toast.isError ? 'toast toast-error' : 'toast'}
               initial={{ y: 40, opacity: 0, scale: 0.92 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={spring}>
               {toast.text}
+              {toast.undo && <button type="button" onClick={() => { setToast(null); toast.undo(); }}>Undo</button>}
             </motion.p>
           )}
         </AnimatePresence>

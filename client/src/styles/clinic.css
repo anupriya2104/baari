@@ -7,6 +7,7 @@
 .desk-side nav > *:hover { background: var(--floor); }
 .desk-side nav > .active { background: var(--teal-soft); color: var(--teal-deep); }
 .desk-frame > main { padding: 1.5rem clamp(1rem, 2.5vw, 2.2rem) 3rem; min-width: 0; }
+.desk-frame > main > .demo-note { margin-bottom: 1.4rem; }
 .desk-tabs { display: flex; gap: 0.4rem; margin: -0.5rem -1rem 0.6rem; padding: 0.5rem 1rem 1rem; overflow-x: auto; scrollbar-width: none; }
 .desk-tabs button { position: relative; display: flex; align-items: center; gap: 0.8rem; flex: none; padding: 0.55rem 1.3rem 0.55rem 0.55rem; border: 0; border-radius: 99px; background: none; text-align: left; line-height: 1.3; }
 .desk-tabs button > :not(.desk-tab-pill) { position: relative; }
@@ -68,16 +69,19 @@
 /* TV in the waiting room */
 .screen { display: grid; grid-template-rows: auto 1fr auto; min-height: 100vh; background: var(--teal-deep); color: #fff; }
 .screen > header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.4rem 2.2rem 1rem; }
-.screen > main { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 1.4rem; padding: 0 2.2rem; }
-.panel { display: grid; grid-template-rows: auto 1fr auto; gap: 1rem; padding: 1.6rem; border-radius: 34px; background: var(--paper); color: var(--ink); transition: background 0.4s; }
+/* As many columns as doctors, but never narrower than a readable panel. */
+.screen > main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(400px, 100% / var(--columns) - 1.4rem)), 1fr)); gap: 1.4rem; padding: 0 2.2rem; }
+.panel { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; grid-template-rows: auto 1fr auto; gap: 1rem; padding: 1.6rem; border-radius: 34px; background: var(--paper); color: var(--ink); transition: background 0.4s; }
 .panel > header { display: flex; align-items: center; gap: 1.2rem; }
 .panel > header .doctor-photo { width: 92px; height: 92px; border-radius: 26px; }
-.panel h2 { font-size: clamp(1.5rem, 2.3vw, 2.4rem); }
+.panel > header > div { min-width: 0; }
+.panel h2 { font-size: clamp(1.3rem, 6.2cqi, 2.4rem); overflow-wrap: anywhere; }
 .panel > header p { font-size: 1.2rem; }
 .panel-number { display: grid; align-content: center; justify-items: center; }
 .panel-number p { font-size: clamp(1.4rem, 2.4vw, 2.4rem); font-weight: 650; }
-.panel-number b { font-size: clamp(8rem, min(36vh, 22vw), 24rem); font-weight: 780; line-height: 0.95; letter-spacing: 0; color: var(--teal); }
-.panel > footer { display: flex; align-items: center; gap: 0.9rem; min-height: 62px; font-size: clamp(1.2rem, 1.8vw, 1.8rem); font-weight: 650; }
+.panel-number b { font-size: clamp(6rem, min(36vh, 40cqi), 24rem); font-weight: 780; line-height: 0.95; letter-spacing: 0; color: var(--teal); }
+/* One row high: numbers that don't fit wrap to a second row, which stays hidden. */
+.panel > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.9rem; height: 62px; overflow: hidden; line-height: 62px; font-size: clamp(1.2rem, 1.8vw, 1.8rem); font-weight: 650; }
 .panel > footer span { display: grid; place-items: center; min-width: 62px; height: 62px; border-radius: 18px; background: var(--teal-soft); color: var(--teal-deep); }
 .panel-flash { background: var(--amber); animation: flash 0.7s 4 ease-in-out; }
 .panel-flash .panel-number b { color: var(--ink); }
@@ -115,6 +119,9 @@
   .entry-photo img { border-radius: 0 0 30px 30px; }
   .entry main { align-content: start; padding-top: 1rem; }
   .entry main > .round-button { position: absolute; top: 1rem; left: 1rem; }
-  .screen > main { grid-template-columns: minmax(0, 1fr); padding: 0 1rem; }
+  .screen > main { padding: 0 1rem; }
+  .screen > header h1 { font-size: 1.5rem; }
+  .panel { padding: 1.3rem; border-radius: 28px; }
+  .panel > header .doctor-photo { width: 72px; height: 72px; border-radius: 21px; }
   .screen > header, .screen > footer { padding-inline: 1.2rem; }
 }

@@ -28,5 +28,11 @@ export function waitMinutes({ ahead, perPatient, inside = null, opensIn = 0, pau
   return Math.max(0, opensIn) + Math.max(0, pauseLeft) + current + ahead * perPatient;
 }
 
+/** Minutes somebody arrives after their turn, even if they leave now. A few minutes are nothing to worry about. */
+export function lateBy(wait, travel) {
+  const late = Math.round(travel - wait);
+  return late >= SPARE_MINUTES ? late : 0;
+}
+
 /** Minutes until it's time to set off. Zero means leave now. */
 export const leaveIn = (wait, travel) => Math.max(0, wait - travel - SPARE_MINUTES);

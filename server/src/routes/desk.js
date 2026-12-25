@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { requireUser } from '../lib/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { announce } from '../lib/live.js';
-import { clinicSchema, doctorSchema, laterSchema, nextSchema, pauseSchema, walkInSchema } from '../lib/schemas.js';
+import { clinicSchema, doctorSchema, laterSchema, nextSchema, pauseSchema, restoreSchema, undoMissedSchema, walkInSchema } from '../lib/schemas.js';
 import { Clinic } from '../models/Clinic.js';
 import { COLOR_COUNT, Doctor } from '../models/Doctor.js';
 import * as line from '../services/line.js';
@@ -34,6 +34,17 @@ deskRoutes.get('/', async (req, res) => {
   ]);
   res.json({ clinic, doctors: await Promise.all(doctors.map(line.presentDesk)) });
 });
+
+/** Every demo visitor shares the sample clinics, so nobody may change what the others see. */
+async function notInDemo(req, res, next) {
+  if (await Clinic.exists({ _id: req.user.clinic, sample: true })) {
+    throw new HttpError(403, 'This clinic is a shared demo, so its setup can’t be changed. Add your own clinic to try it.');
+  }
+  next();
+}
+deskRoutes.use('/clinic', notInDemo);
+deskRoutes.post('/doctors', notInDemo);
+deskRoutes.route('/doctors/:id').put(notInDemo).delete(notInDemo);
 
 deskRoutes.put('/clinic', async (req, res) => {
   await Clinic.updateOne({ _id: req.user.clinic }, { $set: clinicSchema.parse(req.body) });
@@ -79,6 +90,7 @@ const doctorActions = {
   open: (doctor) => line.openLine(doctor),
   close: (doctor) => line.closeLine(doctor),
   next: (doctor, body) => line.callNext(doctor, nextSchema.parse(body)),
+  'undo-missed': (doctor, body) => line.undoMissed(doctor, undoMissedSchema.parse(body)),
   pause: (doctor, body) => line.pauseLine(doctor, pauseSchema.parse(body).minutes),
   resume: (doctor) => line.resumeLine(doctor),
   'stop-tokens': (doctor) => line.setAccepting(doctor, false),
@@ -96,6 +108,7 @@ for (const [name, run] of Object.entries(doctorActions)) {
 const tokenActions = {
   first: (token) => line.moveFirst(token),
   later: (token, body) => line.moveLater(token, laterSchema.parse(body).behind),
+  restore: (token, body) => line.restore(token, restoreSchema.parse(body ?? {})),
   here: (token) => line.markHere(token),
   remove: (token) => line.giveUp(token),
 };

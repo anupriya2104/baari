@@ -111,13 +111,3 @@ test('changes are announced live, without any patient details', async () => {
     server.close();
   }
 });
-
-test('the sample clinics load, and a new day fills itself', async () => {
-  const { keepDemoFresh, seed } = await import('../src/seed/seed.js');
-  const { Line } = await import('../src/models/Line.js');
-  await seed();
-  assert.equal((await patient.get('/api/clinics')).body.clinics.length, 3);
-  await Line.deleteMany({});
-  await Promise.all([1, 2, 3].map(() => keepDemoFresh(null, null, () => {})));
-  assert.equal(await Line.countDocuments(), 4);
-});

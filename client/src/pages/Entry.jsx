@@ -51,7 +51,8 @@ export function SignIn() {
 export function AddClinic() {
   const { user } = useSession();
   const register = useStartSession('/auth/register');
-  if (user) return <Navigate to="/desk/setup" replace />;
+  // Someone trying the shared demo may still add a clinic of their own.
+  if (user && !user.clinic.sample) return <Navigate to="/desk/setup" replace />;
   const fields = register.error?.fields ?? {};
   return (
     <EntryFrame>

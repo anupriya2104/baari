@@ -44,7 +44,8 @@ export const loginSchema = z.object({
 });
 
 export const doctorSchema = z.object({
-  name: text('Name', 3, 50),
+  // The form starts with 'Dr. ', which is not a name yet.
+  name: text('Name', 3, 50).refine((name) => /\p{L}.*\p{L}/u.test(name.replace(/^dr\b\.?/i, '')), 'Enter the doctor’s name.'),
   speciality: text('Speciality', 3, 50),
   room: text('Room', 1, 20),
   startsAt: z.string({ error: 'Choose a start time.' }).regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a start time.'),
@@ -62,6 +63,8 @@ export const walkInSchema = z.object({
 export const travelSchema = z.object({ travel: z.number().int().min(1).max(180) });
 export const laterSchema = z.object({ behind: z.number().int().min(1).max(5) });
 export const pauseSchema = z.object({ minutes: z.number().int().min(5).max(120) });
+export const restoreSchema = z.object({ rank: z.number().optional() });
+export const undoMissedSchema = z.object({ turn: z.number().int().min(0), token: z.string().regex(/^[a-f\d]{24}$/i) });
 export const nextSchema = z.object({
   turn: z.number().int().min(0),
   outcome: z.enum(['done', 'missed']).default('done'),

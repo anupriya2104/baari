@@ -2,6 +2,8 @@
 
 **Skip the waiting room.** *Baari* means "turn" in Hindi. It is a full-stack MERN app that replaces the crowded waiting room at small clinics with live tokens on your phone.
 
+**Live demo: <https://baari-1ngz.onrender.com>** (free hosting sleeps when nobody visits, so the first page can take up to a minute)
+
 At most small clinics in India you go early, take a numbered token, and sit for an hour or two among other sick people, because if you leave you may miss your call. Hospital queue systems need machines and staff. Baari needs one phone at the desk and a printed QR code on the door.
 
 ![A patient's phone and the reception desk side by side: tapping Call next changes both at once](docs/demo.gif)
@@ -49,7 +51,9 @@ The first run downloads MongoDB, which can take a few minutes. Nothing is saved 
 
 **For patients**
 - Live place in the line, estimated time, and *Leave now* worked out from their own travel time
-- *Running late? Let 2 go first*, instead of losing the visit
+- *Running late? Let 2 go first*, instead of losing the visit, and a warning when they are too far away to arrive in time
+- *I need more time* on the full-screen call, so the doctor isn't left waiting
+- Search that understands "teeth" and forgives typing mistakes
 - If they miss the call, they can rejoin behind the next two people
 - Alerts with sound, vibration and a notification
 - A four-step journey that shows what to do next, with nothing to install
@@ -58,7 +62,8 @@ The first run downloads MongoDB, which can take a few minutes. Nothing is saved 
 **For the clinic**
 - One-tap calling, "didn't come", breaks, and closing the day
 - Tokens for people without a phone, given at the desk
-- Put an emergency first, move people back, and undo mistakes
+- Put an emergency first, move people back, and undo a wrong tap
+- A warning before calling somebody who is still on the way
 - Several doctors, each with their own room, hours and daily limit
 - A waiting room screen that flashes and speaks the number
 - A printable QR poster for the door
@@ -108,9 +113,11 @@ stateDiagram-v2
   waiting --> waiting: lets others go first
   waiting --> called: Call next
   called --> done: visit finished
+  called --> waiting: needs more time
   called --> missed: didn't come
   missed --> waiting: "I'm here now"
   waiting --> left: gives up the place
+  left --> waiting: the desk puts them back
 ```
 
 ### Decisions worth explaining
@@ -129,6 +136,8 @@ stateDiagram-v2
 
 **Privacy by default.** Public pages and the TV show numbers, never names. A patient's link contains 128 random bits. MongoDB deletes names and phone numbers by itself after 7 days, using a TTL index. The app never asks why somebody is seeing a doctor.
 
+**The public demo is shared, so it gives less away.** Anyone can sit at the sample clinic's desk. Of a visitor's number only the last two digits are ever stored, names are shortened, and the clinic's setup is read-only on the server, not just hidden in the page.
+
 ### API
 
 | Method | Path | |
@@ -137,11 +146,11 @@ stateDiagram-v2
 | GET | `/api/clinics/:id/live` | live stream of changes |
 | POST | `/api/doctors/:id/tokens` | take a token |
 | GET | `/api/tokens/:key` | a patient's own token |
-| POST | `/api/tokens/:key/here`, `/travel`, `/later`, `/back`, `/leave` | what a patient can do |
+| POST | `/api/tokens/:key/here`, `/travel`, `/later`, `/more-time`, `/back`, `/leave` | what a patient can do |
 | POST | `/api/auth/register`, `/login`, `/logout` | clinic accounts |
 | GET | `/api/desk` | the desk, with names (staff only) |
-| POST | `/api/desk/doctors/:id/open`, `/next`, `/pause`, `/resume`, `/stop-tokens`, `/allow-tokens`, `/walk-in`, `/close` | run the line |
-| POST | `/api/desk/tokens/:id/first`, `/later`, `/here`, `/remove` | move one patient |
+| POST | `/api/desk/doctors/:id/open`, `/next`, `/pause`, `/resume`, `/stop-tokens`, `/allow-tokens`, `/walk-in`, `/undo-missed`, `/close` | run the line |
+| POST | `/api/desk/tokens/:id/first`, `/later`, `/here`, `/remove`, `/restore` | move one patient |
 | POST, PUT, DELETE | `/api/desk/doctors`, `/api/desk/doctors/:id`, `/api/desk/clinic` | setup |
 
 Errors always look like `{ "error": "...", "fields": { "phone": "..." } }`.
@@ -174,14 +183,15 @@ Errors always look like `{ "error": "...", "fields": { "phone": "..." } }`.
 
 ## Testing
 
-- **29 server tests**: simultaneous tokens, simultaneous calls, missed patients, estimates, privacy, one clinic trying to reach another, sign-in.
+- **41 server tests**: simultaneous tokens, simultaneous calls, missed patients, undo, estimates, search, privacy, the shared demo, one clinic trying to reach another, sign-in.
 - **5 client tests**: times, waits and greetings.
-- **4 browser tests**, each at desktop and phone size. One runs a whole morning with three patients, the desk and the TV open together. Another checks the accessibility of the main screens with axe.
+- **7 browser tests**, each at desktop and phone size. One runs a whole morning with three patients, the desk and the TV open together. One checks that the TV screen fits seven sizes from 320 to 1920 pixels. Another checks the accessibility of the main screens with axe.
 
 ## Known limitations
 
 - Alerts only arrive while the page is open. SMS, WhatsApp or web push would reach a locked phone.
 - Mobile numbers aren't verified with a code, so someone could take a token with a wrong number. A limit per phone and per network keeps this small.
+- There is no "forgot password" yet, because that needs an email service.
 - Each clinic has one shared account. Separate logins for doctors and receptionists would show who did what.
 - Open live connections are kept in memory, so this works for one server. Several would need Redis or MongoDB change streams.
 - The app is in English only.

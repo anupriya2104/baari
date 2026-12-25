@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bell, BellRing, Check, ChevronRight, Clock, DoorOpen, Footprints, House, Phone, Share2, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Bell, BellRing, Check, ChevronRight, Clock, ClockAlert, DoorOpen, Footprints, House, Phone, Share2, Undo2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useParams } from 'react-router';
 import { LineStrip } from '../components/LineStrip.jsx';
@@ -9,8 +9,9 @@ import { ConfirmSheet, DoctorPhoto, Problem, Rolling, Sheet, Skeleton, spring, u
 import { useAlerts } from '../lib/alerts.js';
 import { api } from '../lib/api.js';
 import { SLOW_REFRESH, useLive } from '../lib/live.js';
+import { telLink } from '../lib/links.js';
 import { rememberToken } from '../lib/myTokens.js';
-import { formatAbout, formatClock, formatWait, plural } from '../lib/time.js';
+import { formatAbout, formatClock, formatStart, formatWait, plural } from '../lib/time.js';
 import { describe } from './MyTokens.jsx';
 
 export function TokenPage() {
@@ -35,7 +36,7 @@ function useTokenAction(token) {
       if (done) toast(done);
     },
     onError: (error) => {
-      toast(error.message, true);
+      toast(error.message, { isError: true });
       client.invalidateQueries({ queryKey: ['token', token.key] });
     },
   });
@@ -47,9 +48,9 @@ function TokenView({ token }) {
   const where = `${doctor.name}, room ${doctor.room}`;
 
   // The moments worth interrupting somebody for.
-  const stage = status === 'waiting' ? (token.leaveNow ? 'leave' : token.ahead === 0 ? 'next' : 'waiting') : status;
+  const stage = status === 'waiting' ? (token.leaveNow ? 'leave' : token.ahead === 0 && !token.early ? 'next' : 'waiting') : status;
   const messages = {
-    leave: { title: 'Leave now', body: `It takes you ${token.travel} minutes to reach ${clinic.name}.` },
+    leave: { title: 'Leave now', body: token.late ? `You may be about ${formatWait(token.late)} late.` : `It takes you ${token.travel} minutes to reach ${clinic.name}.` },
     next: { title: 'You’re next', body: where },
     called: { title: 'Go in now', body: where },
     missed: { title: 'You were called', body: 'Tap to join the line again.' },
@@ -73,7 +74,7 @@ function TokenView({ token }) {
         {status === 'waiting' && <Waiting token={token} act={act} alerts={alerts} />}
         {!['waiting', 'called'].includes(status) && <Ended token={token} act={act} />}
       </main>
-      <AnimatePresence>{status === 'called' && <YourTurn token={token} />}</AnimatePresence>
+      <AnimatePresence>{status === 'called' && <YourTurn token={token} act={act} />}</AnimatePresence>
     </div>
   );
 }
@@ -89,11 +90,11 @@ function Ring({ token }) {
       <svg viewBox="0 0 240 240" aria-hidden="true">
         <circle cx="120" cy="120" r={RADIUS} />
         <motion.circle cx="120" cy="120" r={RADIUS} className="ring-fill" transform="rotate(-90 120 120)"
-          initial={{ pathLength: 0 }} animate={{ pathLength: token.ahead === 0 ? 0.96 : progress }} transition={{ type: 'spring', stiffness: 60, damping: 18 }} />
+          initial={{ pathLength: 0 }} animate={{ pathLength: token.early ? 0.04 : token.ahead === 0 ? 0.96 : progress }} transition={{ type: 'spring', stiffness: 60, damping: 18 }} />
       </svg>
       <div>
-        {token.ahead === 0 ? <strong className="ring-next">Next</strong> : <strong><Rolling value={token.ahead} /></strong>}
-        <span>{token.ahead === 0 ? 'It’s you' : token.ahead === 1 ? 'person before you' : 'people before you'}</span>
+        {token.ahead === 0 ? <strong className="ring-next">{token.early ? 'First' : 'Next'}</strong> : <strong><Rolling value={token.ahead} /></strong>}
+        <span>{token.ahead === 0 ? (token.early ? 'in line' : 'It’s you') : token.ahead === 1 ? 'person before you' : 'people before you'}</span>
       </div>
     </div>
   );
@@ -103,13 +104,14 @@ function Waiting({ token, act, alerts }) {
   const [sheet, setSheet] = useState(null); // 'late', 'travel' or 'leave'
   const close = () => setSheet(null);
   const { doctor } = token;
+  const headline = token.early ? `Starts at ${formatStart(doctor.startsAt)}` : token.ahead === 0 ? 'You’re next' : `About ${formatWait(token.wait)} to go`;
   return (
     <>
       <section className="token-main">
-        <p className="token-number">Token <b>{token.number}</b></p>
+        <p className="token-number">Token <b>{token.number}</b> for {token.name}</p>
         <Ring token={token} />
         <div aria-live="polite">
-          <h1>{token.ahead === 0 ? 'You’re next' : `About ${formatWait(token.wait)} to go`}</h1>
+          <h1>{headline}</h1>
           <p>{token.pausedUntil ? `The doctor is on a break until ${formatClock(token.pausedUntil)}` : `Your turn at about ${formatAbout(token.turnAt)}`}</p>
         </div>
       </section>
@@ -117,9 +119,19 @@ function Waiting({ token, act, alerts }) {
       <section className="token-side">
         <AnimatePresence initial={false}>
           {token.leaveNow && (
-            <motion.div className="leave-now" role="status" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring}>
+            <motion.div key="leave" className="leave-now" role="status" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring}>
               <Footprints size={28} aria-hidden="true" />
               <p><strong>Leave now</strong>It takes you {token.travel} minutes to get there.</p>
+            </motion.div>
+          )}
+          {token.late > 0 && (
+            <motion.div key="late" className="arrive-late card" role="status" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring}>
+              <div>
+                <p><ClockAlert size={22} aria-hidden="true" /><strong>You may be {formatWait(token.late)} late</strong></p>
+                {token.letPast > 0
+                  ? <button type="button" className="button" disabled={act.isPending} onClick={() => act.mutate({ action: 'later', data: { behind: token.letPast }, done: 'You have a later place now' })}>Let {plural(token.letPast, 'person', 'people')} go first</button>
+                  : <p>If you miss your call, you can join again when you arrive.</p>}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -140,12 +152,12 @@ function Waiting({ token, act, alerts }) {
           <button type="button" onClick={alerts.turnOn} disabled={alerts.on}>
             {alerts.on ? <BellRing size={22} aria-hidden="true" /> : <Bell size={22} aria-hidden="true" />}
             <span><strong>{alerts.on ? 'Alerts are on' : 'Alert me on this phone'}</strong>
-              <span>{alerts.blocked ? 'Blocked in your browser. You’ll still hear a sound.' : alerts.on ? 'Keep this page open' : 'When to leave, and when it’s your turn'}</span></span>
+              <span>{!alerts.on ? 'When to leave, and when it’s your turn' : alerts.soundOnly ? 'Sound only, because notifications are off. Keep this page open.' : 'Keep this page open'}</span></span>
             {!alerts.on && <ChevronRight size={20} aria-hidden="true" />}
           </button>
           {!token.here && <Row icon={Clock} title={`${token.travel} minutes away`} text="Change how far you are" onClick={() => setSheet('travel')} />}
           {token.behind > 0 && <Row icon={Undo2} title="Running late?" text="Let others go first" onClick={() => setSheet('late')} />}
-          <a href={`tel:${token.clinic.phone.replace(/\s/g, '')}`}><Phone size={22} aria-hidden="true" /><span><strong>Call the clinic</strong><span>{token.clinic.phone}</span></span><ChevronRight size={20} aria-hidden="true" /></a>
+          <a href={telLink(token.clinic.phone)}><Phone size={22} aria-hidden="true" /><span><strong>Call the clinic</strong><span>{token.clinic.phone}</span></span><ChevronRight size={20} aria-hidden="true" /></a>
           <Row icon={X} title="I’m not coming" text={`Give up token ${token.number}`} onClick={() => setSheet('leave')} />
         </div>
       </section>
@@ -193,7 +205,7 @@ function Journey({ token }) {
     [Check, 'Token taken', `Number ${token.number}`],
     [House, 'Leave home', token.here ? 'Done' : token.leaveNow ? 'Now' : `About ${formatAbout(token.leaveAt)}`],
     [Footprints, 'Be at the clinic', token.here ? 'You’re here' : token.clinic.area],
-    [DoorOpen, 'Go in', token.wait <= 1 ? 'Any moment' : `In about ${formatWait(token.wait)}`],
+    [DoorOpen, 'Go in', token.early ? `About ${formatAbout(token.turnAt)}` : token.wait <= 1 ? 'Any moment' : `In about ${formatWait(token.wait)}`],
   ];
   return (
     <ol className="journey card">
@@ -209,7 +221,8 @@ function Journey({ token }) {
 }
 
 /** Takes over the whole screen. This is the moment everyone has been waiting for. */
-function YourTurn({ token }) {
+function YourTurn({ token, act }) {
+  const [asking, setAsking] = useState(false);
   const { doctor } = token;
   return (
     <motion.section className="your-turn" aria-live="assertive"
@@ -220,7 +233,17 @@ function YourTurn({ token }) {
         <h1>Go in now</h1>
         <p className="your-room">Room {doctor.room}</p>
         <p>{doctor.name} is ready for you</p>
+        <div className="your-turn-help">
+          <button type="button" className="button" onClick={() => setAsking(true)}><Clock size={19} aria-hidden="true" />I need more time</button>
+          <a className="button" href={telLink(token.clinic.phone)}><Phone size={19} aria-hidden="true" />Call the clinic</a>
+        </div>
       </motion.div>
+      <AnimatePresence>
+        {asking && (
+          <ConfirmSheet key="more-time" title="Not there yet?" text="The next two people go in before you, and the desk is told. You keep your token." yes="Let two go first" no="I’m going in now"
+            onClose={() => setAsking(false)} onConfirm={() => act.mutate({ action: 'more-time', done: 'The desk knows you need more time' })} />
+        )}
+      </AnimatePresence>
     </motion.section>
   );
 }
@@ -247,6 +270,7 @@ function Ended({ token, act }) {
             <p>You’ll go in after the next two people.</p>
           </>
         )}
+        {token.status === 'closed' && <a className="button" href={telLink(token.clinic.phone)}><Phone size={19} aria-hidden="true" />Call {token.clinic.phone}</a>}
         <Link className="button button-soft" to={`/c/${token.clinic.slug}`} viewTransition>Back to {token.clinic.name}</Link>
       </div>
     </motion.section>

@@ -45,6 +45,8 @@
 .clinic-card-photo { position: relative; aspect-ratio: 16 / 9; overflow: hidden; }
 .clinic-card-photo img { width: 100%; height: 100%; object-fit: cover; }
 .pill { position: absolute; top: 0.9rem; left: 0.9rem; padding: 0.3rem 0.8rem; border-radius: 99px; background: #fff; font-size: 0.9rem; font-weight: 650; }
+.pill-demo { left: auto; right: 0.9rem; background: var(--amber); }
+.corrected { margin: -0.4rem 0 1rem; color: var(--ink-soft); }
 .pill-open { color: #0c6b45; }
 .clinic-card-words { display: grid; gap: 0.3rem; padding: 1.1rem 1.2rem 1.2rem; }
 .clinic-card-words h3 { font-size: 1.3rem; }
@@ -54,6 +56,8 @@
 .faces { display: flex; }
 .faces .doctor-photo { width: 42px; height: 42px; border: 3px solid #fff; }
 .faces .doctor-photo + .doctor-photo { margin-left: -12px; }
+.wait { text-align: right; }
+.wait > span { display: block; color: var(--ink-soft); font-size: 0.92rem; }
 .wait strong { font-size: 1.12rem; }
 
 .how ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.8rem; }
@@ -83,7 +87,7 @@
 .clinic-body > header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.2rem 1rem; padding: 1.6rem 1.8rem; border-radius: 28px; background: var(--paper); box-shadow: var(--lift); }
 .clinic-body > header p { grid-column: 1; color: var(--ink-soft); }
 .clinic-body > header svg { display: inline; vertical-align: -3px; }
-.clinic-body > header .button { grid-column: 2; grid-row: 1 / span 2; }
+.clinic-body > header .button-row { grid-column: 2; grid-row: 1 / span 2; }
 .doctors { display: grid; gap: 1.1rem; }
 .doctor { display: grid; grid-template-columns: 132px 1fr auto; align-items: center; gap: 0.9rem 1.5rem; padding: 1.1rem; border-radius: 28px; background: var(--paper); box-shadow: var(--lift); }
 .doctor > .doctor-photo { grid-row: span 2; width: 132px; height: 156px; border-radius: 20px; }
@@ -96,6 +100,7 @@
 .doctor dd { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
 .emergency { display: flex; gap: 0.7rem; padding: 1rem 1.2rem; border-radius: 18px; background: #fdeae6; color: #8a2417; }
 .emergency svg { flex: none; margin-top: 2px; }
+.have-token { display: grid; gap: 0.8rem; padding: 1rem; border-radius: 18px; background: var(--amber-soft); }
 .take-doctor, .with-doctor { display: flex; align-items: center; gap: 0.9rem; }
 .take-doctor { padding: 0.8rem; border-radius: 18px; background: var(--floor); }
 .take-doctor p, .with-doctor p { display: grid; }
@@ -125,6 +130,10 @@
 .leave-now svg { flex: none; margin-left: 1.3rem; animation: walk 0.9s infinite alternate ease-in-out; }
 .leave-now p { padding: 1rem 1.2rem 1rem 0; }
 .leave-now strong { display: block; font-size: 1.35rem; letter-spacing: -0.02em; }
+.arrive-late { padding: 0 !important; overflow: hidden; }
+.arrive-late > div { display: grid; gap: 0.8rem; padding: 1.1rem 1.2rem; }
+.arrive-late p:first-child { display: flex; align-items: center; gap: 0.7rem; }
+.arrive-late svg { flex: none; color: var(--coral); }
 @keyframes walk { from { transform: rotate(-9deg); } to { transform: rotate(9deg) translateY(-3px); } }
 
 .line-strip { display: flex; gap: 0.8rem; margin-top: 1.1rem; }
@@ -154,6 +163,9 @@
 .rows span span { color: var(--ink-soft); font-size: 0.93rem; }
 
 /* It's your turn */
+.your-turn-help { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7rem; margin-top: 2rem; }
+.your-turn-help .button { background: rgb(255 255 255 / 0.55); color: var(--ink); }
+.your-turn-help .button:hover { background: #fff; }
 .your-turn { position: fixed; inset: 0; z-index: 50; display: grid; align-content: center; justify-items: center; gap: 2.6rem; padding: 1.5rem; background: var(--amber); color: var(--ink); text-align: center; }
 .your-turn p { font-size: 1.15rem; }
 .your-turn h1 { font-size: clamp(3.4rem, 15vw, 6.5rem); font-weight: 780; line-height: 1; letter-spacing: -0.05em; }
@@ -210,7 +222,7 @@
   .clinic-cover { height: 270px; margin: 0 -1.1rem; border-radius: 0 0 30px 30px; }
   .clinic-body { margin: -3.4rem 0 0; gap: 1.2rem; }
   .clinic-body > header { grid-template-columns: minmax(0, 1fr); padding: 1.3rem; }
-  .clinic-body > header .button { grid-column: 1; grid-row: auto; margin-top: 0.7rem; }
+  .clinic-body > header .button-row { grid-column: 1; grid-row: auto; margin-top: 0.7rem; }
   .doctor { grid-template-columns: 92px minmax(0, 1fr); gap: 0.9rem 1rem; padding: 1rem; }
   .doctor > .doctor-photo { grid-row: auto; width: 92px; height: 108px; }
   .doctor-words { align-self: center; }
