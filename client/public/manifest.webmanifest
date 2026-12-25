@@ -1,0 +1,10 @@
+{
+  "name": "Baari",
+  "short_name": "Baari",
+  "description": "Skip the waiting room",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3f6f5",
+  "theme_color": "#0b5f66",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
