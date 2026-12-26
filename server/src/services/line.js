@@ -2,7 +2,7 @@ import { announce } from '../lib/live.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { lateBy, leaveIn, pace, waitMinutes } from '../lib/estimate.js';
 import { hidePhone, shortName } from '../lib/privacy.js';
-import { minutesBetween, minutesFrom, momentOf, today } from '../lib/time.js';
+import { clockOf, minutesBetween, minutesFrom, momentOf, today } from '../lib/time.js';
 import { Clinic } from '../models/Clinic.js';
 import { Line } from '../models/Line.js';
 import { Token } from '../models/Token.js';
@@ -55,10 +55,18 @@ export const pauseLine = (doctor, minutes) => setOnLine(doctor, { pausedUntil: m
 export const resumeLine = (doctor) => setOnLine(doctor, { pausedUntil: null });
 export const setAccepting = (doctor, accepting) => setOnLine(doctor, { accepting });
 
+/** Moves today's start, counted from the usual start or from now if that has passed. Zero minutes takes it back. */
+export async function startLate(doctor, minutes) {
+  const line = await requireLine(doctor);
+  if (line.turn > 0) throw new HttpError(409, `${doctor.name} has already started.`);
+  const from = new Date(Math.max(momentOf(line.day, doctor.startsAt), new Date()));
+  await setOnLine(doctor, { startsLateAt: minutes ? minutesFrom(from, minutes) : null });
+}
+
 export async function closeLine(doctor) {
   const line = await requireLine(doctor);
   await finishCurrent(line, 'done');
-  await setOnLine(doctor, { open: false, accepting: false, pausedUntil: null });
+  await setOnLine(doctor, { open: false, accepting: false, pausedUntil: null, startsLateAt: null });
 }
 
 // ---------- Getting a token ----------
@@ -241,6 +249,9 @@ export const giveUp = (token) => place(token, ['waiting', 'missed'], { status: '
 
 // ---------- What people see ----------
 
+/** Today's later start, until it passes or the first patient is called. */
+const lateStart = (line) => (line?.turn === 0 && line.startsLateAt > new Date() ? line.startsLateAt : null);
+
 /** Everything the estimate needs to know about a line right now. */
 function situation(doctor, line, current) {
   const now = new Date();
@@ -248,7 +259,7 @@ function situation(doctor, line, current) {
   return {
     perPatient: pace(doctor.usualMinutes, line.recentMinutes),
     inside: current ? minutesBetween(current.calledAt, now) : null,
-    opensIn: started ? 0 : minutesBetween(now, momentOf(line.day, doctor.startsAt)),
+    opensIn: started ? 0 : minutesBetween(now, lateStart(line) ?? momentOf(line.day, doctor.startsAt)),
     pauseLeft: line.pausedUntil ? minutesBetween(now, line.pausedUntil) : 0,
   };
 }
@@ -256,15 +267,20 @@ function situation(doctor, line, current) {
 /** The line is open for tokens but the doctor hasn't come yet. */
 const isEarly = ({ opensIn }) => opensIn > 0;
 
-const presentDoctor = (doctor) => ({
-  id: doctor.id,
-  name: doctor.name,
-  speciality: doctor.speciality,
-  room: doctor.room,
-  startsAt: doctor.startsAt,
-  color: doctor.color,
-  photo: doctor.photo,
-});
+/** With a line, the start time is today's. Without one, it is the usual time. */
+function presentDoctor(doctor, line = null) {
+  const late = lateStart(line);
+  return {
+    id: doctor.id,
+    name: doctor.name,
+    speciality: doctor.speciality,
+    room: doctor.room,
+    startsAt: late ? clockOf(late) : doctor.startsAt,
+    runningLate: Boolean(late),
+    color: doctor.color,
+    photo: doctor.photo,
+  };
+}
 
 /** A doctor's line as anyone may see it: numbers, never names. */
 export async function presentPublic(doctor) {
@@ -277,7 +293,7 @@ export async function presentPublic(doctor) {
   const now = situation(doctor, line, current);
   const wait = waitMinutes({ ahead: waiting.length, ...now });
   return {
-    ...presentDoctor(doctor),
+    ...presentDoctor(doctor, line),
     line: {
       open: line.open,
       accepting: line.open && line.accepting && line.lastNumber < line.limit,
@@ -331,7 +347,7 @@ export async function presentToken(token) {
     turnAt: minutesFrom(now, wait),
     leaveAt: minutesFrom(now, leaveIn(wait, token.travel)),
     leaveNow: isWaiting && !token.here && leaveIn(wait, token.travel) === 0,
-    doctor: presentDoctor(doctor),
+    doctor: presentDoctor(doctor, line),
     clinic: { id: clinic.id, name: clinic.name, slug: clinic.slug, address: clinic.address, area: clinic.area, phone: clinic.phone },
   };
 }
@@ -357,7 +373,7 @@ export async function presentDesk(doctor) {
   const [tokens, sample] = await Promise.all([Token.find({ line: line._id }).sort(inOrder), isSample(doctor)]);
   const withStatus = (...statuses) => tokens.filter((token) => statuses.includes(token.status)).map((token) => presentPatient(token, sample));
   return {
-    ...presentDoctor(doctor),
+    ...presentDoctor(doctor), // the usual start time, because Setup fills its form from this
     ...settings,
     line: {
       open: line.open,
@@ -365,6 +381,7 @@ export async function presentDesk(doctor) {
       full: line.lastNumber >= line.limit,
       turn: line.turn,
       pausedUntil: line.pausedUntil > new Date() ? line.pausedUntil : null,
+      startsLateAt: lateStart(line),
       current: withStatus('called')[0] ?? null,
       waiting: withStatus('waiting'),
       missed: withStatus('missed'),

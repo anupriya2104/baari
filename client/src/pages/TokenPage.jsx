@@ -112,6 +112,7 @@ function Waiting({ token, act, alerts }) {
         <Ring token={token} />
         <div aria-live="polite">
           <h1>{headline}</h1>
+          {doctor.runningLate && <p>The doctor is running late.</p>}
           <p>{token.pausedUntil ? `The doctor is on a break until ${formatClock(token.pausedUntil)}` : `Your turn at about ${formatAbout(token.turnAt)}`}</p>
         </div>
       </section>

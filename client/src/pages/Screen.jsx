@@ -77,7 +77,7 @@ function Panel({ doctor, sound }) {
         <div><h2>{doctor.name}</h2><p>{doctor.speciality}</p></div>
       </header>
       <div className="panel-number" aria-live="polite">
-        <p>{line.now === null ? 'Starting soon' : 'Now in room'} {line.now !== null && doctor.room}</p>
+        <p>{doctor.runningLate ? `Running late, starts at ${formatStart(doctor.startsAt)}` : line.now === null ? 'Starting soon' : 'Now in room'} {line.now !== null && doctor.room}</p>
         <b><Rolling value={line.now ?? '–'} /></b>
       </div>
       <footer>

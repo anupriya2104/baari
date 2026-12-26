@@ -63,6 +63,7 @@ export const walkInSchema = z.object({
 export const travelSchema = z.object({ travel: z.number().int().min(1).max(180) });
 export const laterSchema = z.object({ behind: z.number().int().min(1).max(5) });
 export const pauseSchema = z.object({ minutes: z.number().int().min(5).max(120) });
+export const lateSchema = z.object({ minutes: z.literal([0, 15, 30, 45, 60]) }); // 0: not late after all
 export const restoreSchema = z.object({ rank: z.number().optional() });
 export const undoMissedSchema = z.object({ turn: z.number().int().min(0), token: z.string().regex(/^[a-f\d]{24}$/i) });
 export const nextSchema = z.object({

@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { requireUser } from '../lib/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { announce } from '../lib/live.js';
-import { clinicSchema, doctorSchema, laterSchema, nextSchema, pauseSchema, restoreSchema, undoMissedSchema, walkInSchema } from '../lib/schemas.js';
+import { clinicSchema, doctorSchema, laterSchema, lateSchema, nextSchema, pauseSchema, restoreSchema, undoMissedSchema, walkInSchema } from '../lib/schemas.js';
 import { Clinic } from '../models/Clinic.js';
 import { COLOR_COUNT, Doctor } from '../models/Doctor.js';
 import * as line from '../services/line.js';
@@ -93,6 +93,7 @@ const doctorActions = {
   'undo-missed': (doctor, body) => line.undoMissed(doctor, undoMissedSchema.parse(body)),
   pause: (doctor, body) => line.pauseLine(doctor, pauseSchema.parse(body).minutes),
   resume: (doctor) => line.resumeLine(doctor),
+  late: (doctor, body) => line.startLate(doctor, lateSchema.parse(body).minutes),
   'stop-tokens': (doctor) => line.setAccepting(doctor, false),
   'allow-tokens': (doctor) => line.setAccepting(doctor, true),
   'walk-in': (doctor, body) => line.takeToken(doctor, walkInSchema.parse(body), { walkIn: true }),
