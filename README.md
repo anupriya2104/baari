@@ -60,6 +60,7 @@ The first run downloads MongoDB, which can take a few minutes. Nothing is saved 
 - A link to share, so a daughter can follow her father's turn
 
 **For the clinic**
+- *Doctor is running late*: one tap moves everybody's turn and *Leave now* time, for today only
 - One-tap calling, "didn't come", breaks, and closing the day
 - Tokens for people without a phone, given at the desk
 - Put an emergency first, move people back, and undo a wrong tap
@@ -149,7 +150,7 @@ stateDiagram-v2
 | POST | `/api/tokens/:key/here`, `/travel`, `/later`, `/more-time`, `/back`, `/leave` | what a patient can do |
 | POST | `/api/auth/register`, `/login`, `/logout` | clinic accounts |
 | GET | `/api/desk` | the desk, with names (staff only) |
-| POST | `/api/desk/doctors/:id/open`, `/next`, `/pause`, `/resume`, `/stop-tokens`, `/allow-tokens`, `/walk-in`, `/undo-missed`, `/close` | run the line |
+| POST | `/api/desk/doctors/:id/open`, `/next`, `/late`, `/pause`, `/resume`, `/stop-tokens`, `/allow-tokens`, `/walk-in`, `/undo-missed`, `/close` | run the line |
 | POST | `/api/desk/tokens/:id/first`, `/later`, `/here`, `/remove`, `/restore` | move one patient |
 | POST, PUT, DELETE | `/api/desk/doctors`, `/api/desk/doctors/:id`, `/api/desk/clinic` | setup |
 
@@ -183,13 +184,14 @@ Errors always look like `{ "error": "...", "fields": { "phone": "..." } }`.
 
 ## Testing
 
-- **41 server tests**: simultaneous tokens, simultaneous calls, missed patients, undo, estimates, search, privacy, the shared demo, one clinic trying to reach another, sign-in.
+- **47 server tests**: simultaneous tokens, simultaneous calls, missed patients, a late doctor, undo, estimates, search, privacy, the shared demo, one clinic trying to reach another, sign-in.
 - **5 client tests**: times, waits and greetings.
 - **7 browser tests**, each at desktop and phone size. One runs a whole morning with three patients, the desk and the TV open together. One checks that the TV screen fits seven sizes from 320 to 1920 pixels. Another checks the accessibility of the main screens with axe.
 
 ## Known limitations
 
 - Alerts only arrive while the page is open. SMS, WhatsApp or web push would reach a locked phone.
+- When a doctor is running late, somebody who has already left home isn't alerted. They see it when they look at their token.
 - Mobile numbers aren't verified with a code, so someone could take a token with a wrong number. A limit per phone and per network keeps this small.
 - There is no "forgot password" yet, because that needs an email service.
 - Each clinic has one shared account. Separate logins for doctors and receptionists would show who did what.
@@ -203,12 +205,43 @@ All photos are from [Unsplash](https://unsplash.com/license), which allows free 
 
 ## AI development experience
 
-<!-- TODO before submitting: replace everything in [brackets] with what really happened. -->
-
-I chose the problem, directed the features and design, and tested it. The first version was built with help from Claude. I then used the Code0 VS Code extension to understand the codebase, extend it and test it.
+I chose the problem, directed the features and design, and tested the app. The first version, with its first tests and fixes, was built with help from Claude. I then used the **Code0** VS Code extension for the three tasks below: to understand the hardest part of the code, to add a feature, and to test that feature.
 
 | # | Task with Code0 | How it helped | What I checked myself | Outcome |
 |---|---|---|---|---|
-| 1 | [task] | [how] | [what you verified] | [result, with a link to the commit] |
-| 2 | [task] | [how] | [what you verified] | [result] |
-| 3 | [task] | [how] | [what you verified] | [result] |
+| 1 | **Understand "Call next"** and what happens when two people tap it together | It followed one tap through every file, from the button to the patient's phone, and explained why each call carries a `turn` number | I removed the `turn` check and ran the test that sends five taps at once. It failed: four taps got a server error (500) instead of a polite refusal (409). I put the check back and it passed. | I can explain the locking, and that a unique index in MongoDB is a second safety net |
+| 2 | **Build "The doctor is running late"** | It wrote a plan first, with the files, the risks and an example. I read and approved the plan before any code was written. | I tried it with a patient's page and the desk open together: set a delay, replace it, cancel it, check that Setup keeps the usual time, and call the first patient | A working feature in nine files: [`af04684`](https://github.com/anupriya2104/baari/commit/af04684) |
+| 3 | **Test that feature** | It wrote six tests for the six cases I listed, with a fixed clock so they pass at any time of day | I changed `startLate` to always count from the usual start. The right test failed: it expected 5:50 pm and got 5:30. I put the code back and all passed. | Six new tests, 47 on the server: [`2a44f6b`](https://github.com/anupriya2104/baari/commit/2a44f6b) |
+
+**1. What Code0 explained, and the test failing without the `turn` check**
+
+<table>
+  <tr>
+    <td width="60%"><img src="docs/code0/1-call-next.png" alt="Code0 explaining what happens when both people tap at the same moment"></td>
+    <td width="40%"><img src="docs/code0/1-check.png" alt="The test failing with one 200 and four 500 answers"></td>
+  </tr>
+</table>
+
+**2. The plan I approved, the rule it wrote, and the finished feature**
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/code0/2-plan.png" alt="Code0's plan, listing each file and the reason for changing it"></td>
+    <td width="50%"><img src="docs/code0/2-code.png" alt="The new startLate function"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/code0/2-reception.png" alt="The desk showing Running late, starts at 8:43 pm"></td>
+    <td><img src="docs/code0/2-patient.png" alt="The patient's page showing the new start time"></td>
+  </tr>
+</table>
+
+**3. The six tests, and the right one failing when I broke the code**
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/code0/3-tests.png" alt="Code0 listing the six tests and what is still not tested"></td>
+    <td width="50%"><img src="docs/code0/3-check.png" alt="One test failing: after the usual start, late minutes count from now"></td>
+  </tr>
+</table>
+
+**What Code0 couldn't do for me.** It said itself that it hadn't run the tests in task 1 or tried the feature in task 2. My first try of the feature failed with "There is nothing at that address". The code was right: an older copy of the app was still running on the same port.
