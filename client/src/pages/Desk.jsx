@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpToLine, ChevronsDown, Coffee, DoorClosed, FlaskConical, Phone, TicketX, UserCheck, UserPlus, X } from 'lucide-react';
+import { ArrowUpToLine, ChevronsDown, ClockAlert, Coffee, DoorClosed, FlaskConical, Phone, TicketX, UserCheck, UserPlus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useSearchParams } from 'react-router';
 import { DeskFrame } from '../components/DeskFrame.jsx';
@@ -94,7 +94,7 @@ function ClosedLine({ doctor }) {
 function OpenLine({ doctor }) {
   const act = useDeskAction();
   const toast = useToast();
-  const [sheet, setSheet] = useState(null); // 'add', 'break', 'close', or { away: 'done' | 'missed' }
+  const [sheet, setSheet] = useState(null); // 'add', 'late', 'break', 'close', or { away: 'done' | 'missed' }
   const { line } = doctor;
   const { current, waiting } = line;
   const next = waiting[0];
@@ -143,6 +143,7 @@ function OpenLine({ doctor }) {
           {next ? <><strong>Call next</strong><span>{next.number}, {next.name}</span></> : <strong>{current ? 'Finish this visit' : 'Nobody is waiting'}</strong>}
         </motion.button>
         {current && <button type="button" className="button button-glass" disabled={act.isPending} onClick={() => askNext('missed')}>{current.name.split(' ')[0]} didn’t come</button>}
+        {line.startsLateAt && <p className="desk-paused">Running late, starts at {formatClock(line.startsLateAt)} <button type="button" onClick={() => run('late', { minutes: 0 })}>Cancel</button></p>}
         {line.pausedUntil && <p className="desk-paused">On a break until {formatClock(line.pausedUntil)} <button type="button" onClick={() => run('resume')}>End the break</button></p>}
       </section>
 
@@ -161,6 +162,7 @@ function OpenLine({ doctor }) {
         {line.done.length > 0 && <Past title={`Seen today (${line.seenCount})`} tokens={line.done} act={act} />}
         {line.full && <p className="muted">All {doctor.dailyLimit} tokens are taken. You can raise the limit in Setup.</p>}
         <footer>
+          {line.turn === 0 && <button type="button" className="button button-soft" onClick={() => setSheet('late')}><ClockAlert size={19} aria-hidden="true" />Doctor is running late</button>}
           <button type="button" className="button button-soft" onClick={() => setSheet('break')}><Coffee size={19} aria-hidden="true" />Take a break</button>
           <button type="button" className="button button-soft" disabled={act.isPending} onClick={() => run(line.accepting ? 'stop-tokens' : 'allow-tokens')}>
             <TicketX size={19} aria-hidden="true" />{line.accepting ? 'Stop new tokens' : 'Take new tokens again'}
@@ -177,6 +179,14 @@ function OpenLine({ doctor }) {
             <div className="stack">
               {readyNow && <button type="button" className="button button-big" onClick={() => callReady(sheet.away)}>Call {readyNow.number}, {readyNow.name}, who is here</button>}
               <button type="button" className="button button-soft" onClick={() => callNext(sheet.away)}>Call {next.name} anyway</button>
+            </div>
+          </Sheet>
+        )}
+        {sheet === 'late' && (
+          <Sheet key="late" title="Doctor is running late" onClose={closeSheet}>
+            <p>Counted from {formatStart(doctor.startsAt)}, or from now if that has passed. Everyone waiting sees the new start, and their times move with it.</p>
+            <div className="stack">
+              {[15, 30, 45, 60].map((minutes) => <button key={minutes} type="button" className="button button-soft" onClick={() => { run('late', { minutes }); closeSheet(); }}>{minutes} minutes</button>)}
             </div>
           </Sheet>
         )}

@@ -13,6 +13,7 @@ const lineSchema = new Schema(
     // Goes up by one with every "call next". See callNext in services/line.js.
     turn: { type: Number, default: 0 },
     pausedUntil: { type: Date, default: null },
+    startsLateAt: { type: Date, default: null }, // today's start, when the doctor is running late
     recentMinutes: { type: [Number], default: [] }, // the last few visits, for the estimate
     seenCount: { type: Number, default: 0 },
     seenMinutes: { type: Number, default: 0 },
