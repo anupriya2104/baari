@@ -195,6 +195,89 @@ test('before the doctor starts, the first patient is first in line and not next'
   assert.equal((await patient.get(`/api/clinics/${desk.clinic.slug}`)).body.clinic.doctors[0].line.early, false, 'the doctor came early');
 });
 
+const at = (clock) => new Date(`${today()}T${clock}:00+05:30`);
+
+test('when the doctor is late, everyone’s turn and leave time move', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at('12:00') });
+  const desk = await openClinic('desk@test.example', { startsAt: '17:00' });
+  const [, second] = await fill(desk, 2, { travel: 20 });
+  assert.equal(second.turnAt, at('17:10').toISOString());
+  assert.equal(second.leaveAt, at('16:45').toISOString());
+
+  assert.equal((await desk.act('late', { minutes: 30 })).status, 200);
+  const token = await look(second);
+  assert.equal(token.turnAt, at('17:40').toISOString());
+  assert.equal(token.leaveAt, at('17:15').toISOString());
+  const { doctors } = (await patient.get(`/api/clinics/${desk.clinic.slug}`)).body.clinic;
+  for (const doctor of [token.doctor, doctors[0]]) {
+    assert.equal(doctor.startsAt, '17:30');
+    assert.equal(doctor.runningLate, true);
+  }
+});
+
+test('a new late time replaces the old one, and zero takes it back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at('12:00') });
+  const desk = await openClinic('desk@test.example', { startsAt: '17:00' });
+  const [first] = await fill(desk, 2, { travel: 20 });
+  for (const [minutes, turnAt] of [[30, '17:30'], [15, '17:15'], [0, '17:00']]) {
+    await desk.act('late', { minutes });
+    assert.equal((await look(first)).turnAt, at(turnAt).toISOString(), `${minutes} minutes`);
+  }
+  assert.equal((await look(first)).doctor.runningLate, false);
+  assert.equal((await desk.line()).startsLateAt, null);
+});
+
+test('after the usual start, late minutes count from now', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at('17:20') });
+  const desk = await openClinic('desk@test.example', { startsAt: '17:00' });
+  const [first] = await fill(desk, 2, { travel: 20 });
+  assert.equal(first.turnAt, at('17:20').toISOString());
+
+  await desk.act('late', { minutes: 30 });
+  const token = await look(first);
+  assert.equal(token.turnAt, at('17:50').toISOString());
+  assert.equal(token.doctor.startsAt, '17:50');
+});
+
+test('the desk keeps the usual start time next to today’s late one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at('12:00') });
+  const desk = await openClinic('desk@test.example', { startsAt: '17:00' });
+  await desk.act('late', { minutes: 30 });
+  const [doctor] = (await desk.get('/api/desk')).body.doctors;
+  assert.equal(doctor.startsAt, '17:00', 'Setup fills its form from this');
+  assert.equal(doctor.line.startsLateAt, at('17:30').toISOString());
+});
+
+test('calling the first patient ends the late start, and it cannot be set again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at('12:00') });
+  const desk = await openClinic('desk@test.example', { startsAt: '17:00' });
+  const [, second] = await fill(desk, 2, { travel: 20 });
+  await desk.act('late', { minutes: 30 });
+  await desk.next();
+  const check = async () => {
+    assert.equal((await desk.line()).startsLateAt, null);
+    const token = await look(second);
+    assert.equal(token.doctor.runningLate, false);
+    assert.equal(token.doctor.startsAt, '17:00');
+    assert.equal(token.turnAt, at('12:10').toISOString());
+  };
+  await check();
+  assert.equal((await desk.act('late', { minutes: 15 })).status, 409);
+  await check();
+});
+
+test('the doctor can only be late by one of the offered times', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at('12:00') });
+  const desk = await openClinic('desk@test.example', { startsAt: '17:00' });
+  for (const minutes of [-15, 10, 20, 15.5, 90, '30', undefined]) {
+    assert.equal((await desk.act('late', { minutes })).status, 400, `${minutes}`);
+    assert.equal((await desk.line()).startsLateAt, null, `${minutes}`);
+  }
+  for (const minutes of [0, 15, 30, 45, 60]) {
+    assert.equal((await desk.act('late', { minutes })).status, 200, `${minutes}`);
+  }
+});
+
 test('someone too far away is told how late they are and how many to let past', async () => {
   const desk = await openClinic();
   await take(desk, 'Ahead');
